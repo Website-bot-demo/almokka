@@ -131,6 +131,13 @@ function siteFor(origin, requested) {
   return null;
 }
 
+// Data e ora di Roma, per rispondere a "siete aperti adesso / oggi / domani".
+function nowRome() {
+  const d = new Date();
+  const fmt = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return "ADESSO (ora di Roma): " + fmt.format(d) + ". Usala per rispondere a domande su oggi, domani o \"adesso\", confrontandola con gli orari. Se oggi è un giorno festivo nazionale, ricorda che il negozio potrebbe essere chiuso e invita a chiamare.";
+}
+
 const json = (data, status, origin) =>
   new Response(JSON.stringify(data), {
     status,
@@ -201,7 +208,7 @@ export default {
           model: MODEL,
           max_tokens: 1500,
           output_config: { effort: "low" },
-          system: site.rules + "\n" + site.knowledge,
+          system: site.rules + "\n" + site.knowledge + "\n" + nowRome(),
           messages,
         }),
       });
