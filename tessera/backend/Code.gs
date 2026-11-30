@@ -6,7 +6,9 @@
  * 1. sheets.new → rinomina il foglio in basso in "tessere"
  * 2. Estensioni → Apps Script → incolla questo file
  * 3. Esegui una volta la funzione setup() e autorizza
- * 4. Imposta il PIN: Impostazioni progetto → Proprietà script → PIN = <pin scelto>
+ * 4. Imposta la chiave segreta del negozio: Impostazioni progetto →
+ *    Proprietà script → KEY = <20+ caratteri a caso>
+ *    (la stessa che finirà nel link segreto del pannello: negozio.html?k=<KEY>)
  * 5. Distribuisci → Nuova distribuzione → App web → Esegui come: me,
  *    Accesso: Chiunque → copia l'URL /exec
  * 6. Incolla l'URL in API_URL dentro tessera/index.html e tessera/negozio.html
@@ -15,11 +17,13 @@
 var TOTAL = 10; // timbri per completare la tessera
 var REWARD = 'Premio fedeltà [da definire]'; // es. "Sconto 10% sul prossimo acquisto"
 var MIN_SECONDS_BETWEEN_STAMPS = 60; // anti doppio-timbro
+var SEND_EMAILS = true; // email di cortesia a ogni timbro (se il cliente ha lasciato l'email)
+var CARD_URL = 'https://almokka.it/tessera/?c=';
 
 function setup() {
   var sh = sheet_();
   if (sh.getLastRow() === 0) {
-    sh.appendRow(['id', 'nome', 'timbri', 'creata', 'ultimo_timbro', 'premi_riscattati']);
+    sh.appendRow(['id', 'nome', 'timbri', 'creata', 'ultimo_timbro', 'premi_riscattati', 'email']);
   }
 }
 
@@ -51,7 +55,26 @@ function newId_(sh) {
   throw new Error('id');
 }
 
-// Lettura tessera (pubblica, sola lettura, nessun dato sensibile)
+function mailStamp_(email, nome, stamps, completa, id) {
+  if (!SEND_EMAILS || !email) return;
+  try {
+    var manca = TOTAL - stamps;
+    var saluto = nome ? 'Ciao ' + nome + '!' : 'Ciao!';
+    var subject = completa
+      ? '🎉 Tessera completa! Il tuo premio ti aspetta da Al Mokka'
+      : 'Grazie per l\'acquisto! Timbro ' + stamps + ' di ' + TOTAL + ' · Al Mokka';
+    var body = saluto + '\n\n' +
+      (completa
+        ? 'Hai completato la tessera fedeltà: ' + TOTAL + ' timbri su ' + TOTAL + '!\nIl tuo premio: ' + REWARD + '\nPassa in negozio per ritirarlo.'
+        : 'Grazie per il tuo acquisto di oggi da Al Mokka Abbigliamento.\nHai ' + stamps + ' timbri su ' + TOTAL + ': te ne ' + (manca === 1 ? 'manca solo 1' : 'mancano ' + manca) + ' per il premio (' + REWARD + ').') +
+      '\n\nLa tua tessera: ' + CARD_URL + id +
+      '\n\nAl Mokka Abbigliamento · Via del Trullo 288, Roma' +
+      '\nRicevi questa email perché hai lasciato il tuo indirizzo per la tessera fedeltà. Per non riceverla più, dillo in negozio.';
+    MailApp.sendEmail(email, subject, body, { name: 'Al Mokka Abbigliamento' });
+  } catch (e) { /* l'email non deve mai bloccare il timbro */ }
+}
+
+// Lettura tessera (pubblica, sola lettura; non espone l'email)
 function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action !== 'get' || !p.id) return json_({ ok: false, error: 'richiesta' });
@@ -63,14 +86,14 @@ function doGet(e) {
   });
 }
 
-// Azioni del negozio (richiedono PIN, verificato qui sul server)
+// Azioni del negozio (richiedono la chiave, verificata qui sul server)
 function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
     var b = JSON.parse(e.postData.contents || '{}');
-    var pinOk = PropertiesService.getScriptProperties().getProperty('PIN');
-    if (!pinOk || String(b.pin) !== String(pinOk)) return json_({ ok: false, error: 'pin' });
+    var keyOk = PropertiesService.getScriptProperties().getProperty('KEY');
+    if (!keyOk || String(b.key) !== String(keyOk)) return json_({ ok: false, error: 'key' });
 
     var sh = sheet_();
     if (sh.getLastRow() === 0) setup();
@@ -78,7 +101,9 @@ function doPost(e) {
     if (b.action === 'new') {
       var id = newId_(sh);
       var nome = String(b.name || '').replace(/[<>]/g, '').slice(0, 30);
-      sh.appendRow([id, nome, 0, new Date(), '', 0]);
+      var email = String(b.email || '').trim().slice(0, 80);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) email = '';
+      sh.appendRow([id, nome, 0, new Date(), '', 0, email]);
       return json_({ ok: true, id: id, total: TOTAL });
     }
 
@@ -94,6 +119,7 @@ function doPost(e) {
       if (n > TOTAL) n = TOTAL;
       sh.getRange(hit.row, 3).setValue(n);
       sh.getRange(hit.row, 5).setValue(new Date());
+      mailStamp_(String(hit.v[6] || ''), String(hit.v[1] || ''), n, n >= TOTAL, String(hit.v[0]));
       return json_({ ok: true, stamps: n, total: TOTAL, reward: REWARD, name: hit.v[1] || '' });
     }
 

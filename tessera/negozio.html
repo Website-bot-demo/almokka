@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Tessere · pannello negozio · Al Mokka</title>
+<script src="lib/jsqr.js"></script>
 <style>
 @font-face{font-family:'Barlow';font-weight:400;src:url(../fonts/barlow-latin-400-normal.woff2) format('woff2');font-display:swap}
 @font-face{font-family:'Barlow';font-weight:600;src:url(../fonts/barlow-latin-600-normal.woff2) format('woff2');font-display:swap}
@@ -17,6 +18,7 @@ body{font-family:'Barlow',system-ui,sans-serif;background:var(--tint);color:var(
 h1{font-family:'Barlow Condensed';font-weight:800;font-size:30px;letter-spacing:.03em;color:var(--blue-deep)}
 .sub{color:var(--muted);font-size:14px;margin:2px 0 16px}
 .demo{background:#fff3cd;color:#7a5c00;border:1px solid #ffe08a;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:500;margin-bottom:14px;text-align:center}
+.lockmsg{background:#fdeeee;color:#8f1d1d;border:1px solid #f3c2c2;border-radius:10px;padding:10px 12px;font-size:13.5px;margin-bottom:14px;text-align:center}
 .box{background:#fff;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:0 4px 18px rgba(6,63,150,.07)}
 .box h2{font-family:'Barlow Condensed';font-weight:700;font-size:20px;letter-spacing:.02em;margin-bottom:10px}
 label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:10px 0 4px}
@@ -27,7 +29,6 @@ button{width:100%;margin-top:12px;padding:14px;border:0;border-radius:12px;backg
 button:active{transform:scale(.98)}
 button.red{background:var(--red)}
 button.ghost{background:var(--tint);color:var(--blue-deep)}
-button:disabled{opacity:.5}
 .out{margin-top:12px;border-radius:12px;padding:12px 14px;font-size:14.5px;line-height:1.5;display:none}
 .out.ok{display:block;background:#eefaf0;color:#14632a;border:1px solid #bfe8c8}
 .out.err{display:block;background:#fdeeee;color:#8f1d1d;border:1px solid #f3c2c2}
@@ -36,31 +37,36 @@ button:disabled{opacity:.5}
 .row{display:flex;gap:8px}
 .row button{margin-top:8px}
 small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line-height:1.45}
+#scanner{position:fixed;inset:0;background:rgba(6,20,40,.92);display:none;flex-direction:column;align-items:center;justify-content:center;z-index:50;padding:20px}
+#scanner.open{display:flex}
+#scanner video{width:100%;max-width:380px;border-radius:18px;aspect-ratio:1;object-fit:cover}
+#scanner .frame{position:absolute;width:min(70vw,260px);height:min(70vw,260px);border:3px solid #fff;border-radius:20px;opacity:.85;pointer-events:none}
+#scanner p{color:#fff;margin-top:16px;font-size:15px}
+#scanner button{max-width:380px;background:#fff;color:var(--blue-deep)}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>PANNELLO TESSERE</h1>
   <div class="sub">Al Mokka Abbigliamento · solo per il negozio</div>
-  <div id="demobar" class="demo" hidden>Modalità demo: nessun dato reale, serve attivare il sistema</div>
-
-  <div class="box">
-    <h2>Il tuo PIN</h2>
-    <input id="pin" type="password" inputmode="numeric" placeholder="PIN negozio" autocomplete="off">
-    <small class="note">Resta salvato su questo telefono. Senza PIN giusto nessun timbro viene accettato.</small>
-  </div>
+  <div id="demobar" class="demo" hidden>Modalità prova su questo telefono: i timbri sono finti e non si salvano online</div>
+  <div id="lockmsg" class="lockmsg" hidden>Pannello non attivato su questo telefono: apri il link segreto del negozio (te lo dà Arman) e questa pagina si sblocca da sola.</div>
 
   <div class="box">
     <h2>➕ Nuova tessera</h2>
     <label>Nome cliente (facoltativo)</label>
     <input id="nome" type="text" placeholder="es. Maria" autocomplete="off">
+    <label>Email cliente (facoltativa, per il promemoria dei timbri)</label>
+    <input id="email" type="email" placeholder="es. maria@gmail.com" autocomplete="off">
     <button id="btnNew">Crea tessera</button>
     <div id="outNew" class="out"></div>
+    <small class="note">L'email serve solo per mandare al cliente il riepilogo dei timbri. Chiedere sempre il consenso.</small>
   </div>
 
   <div class="box">
     <h2>🔵 Metti un timbro</h2>
-    <label>Codice tessera del cliente</label>
+    <button id="btnScan" class="ghost" style="margin-top:0">📷 Inquadra il QR del cliente</button>
+    <label>…oppure scrivi il codice</label>
     <input id="codice" class="code-in" type="text" maxlength="6" placeholder="ABC123" autocomplete="off">
     <button id="btnStamp">Timbra</button>
     <button id="btnRedeem" class="red">🎁 Premio riscattato (azzera tessera)</button>
@@ -68,32 +74,60 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
   </div>
 </div>
 
+<div id="scanner">
+  <video id="video" playsinline muted></video>
+  <div class="frame"></div>
+  <p>Inquadra il QR sulla tessera del cliente</p>
+  <button id="btnCloseScan">Chiudi</button>
+</div>
+
 <script>
 // ====== CONFIG ======
-var API_URL = ""; // URL del backend (vuoto = modalità demo)
+var API_URL = ""; // URL del backend (vuoto = modalità prova sul telefono)
 var CARD_URL = "https://almokka.it/tessera/?c=";
 // ====================
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function show(el,cls,html){el.className='out '+cls;el.innerHTML=html}
 
-var pin = $('pin');
-try{ pin.value = localStorage.getItem('am_pin')||''; }catch(e){}
-pin.addEventListener('change',function(){ try{localStorage.setItem('am_pin',pin.value)}catch(e){} });
+// Chiave nascosta: arriva una volta dal link segreto ?k=... e resta su questo telefono
+var KEY='';
+try{
+  var u=new URLSearchParams(location.search);
+  if(u.get('k')){ localStorage.setItem('am_key',u.get('k')); history.replaceState(null,'',location.pathname); }
+  KEY=localStorage.getItem('am_key')||'';
+}catch(e){}
+if(API_URL && !KEY) $('lockmsg').hidden=false;
+if(!API_URL) $('demobar').hidden=false;
+
+// ---- Demo locale: finto backend su questo telefono ----
+function demoApi(body,cb,errEl){
+  var db={}; try{db=JSON.parse(localStorage.getItem('am_demo')||'{}')}catch(e){}
+  function save(){ try{localStorage.setItem('am_demo',JSON.stringify(db))}catch(e){} }
+  if(body.action==='new'){
+    var chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', id='';
+    for(var i=0;i<6;i++) id+=chars.charAt(Math.floor(Math.random()*chars.length));
+    db[id]={name:body.name||'',email:body.email||'',stamps:0}; save();
+    cb({ok:true,id:id,total:10}); return;
+  }
+  var c=db[body.id];
+  if(!c){ show(errEl,'err','Tessera non trovata su questo telefono (in demo vale solo ciò che crei qui).'); return; }
+  if(body.action==='stamp'){ c.stamps=Math.min((c.stamps||0)+1,10); save(); cb({ok:true,stamps:c.stamps,total:10,reward:'Premio fedeltà [da definire]',name:c.name||''}); }
+  else if(body.action==='redeem'){ c.stamps=0; save(); cb({ok:true,total:10}); }
+}
 
 function api(body,cb,errEl){
-  if(!API_URL){ show(errEl,'err','Modalità demo: il sistema non è ancora attivo.'); return; }
-  if(!pin.value){ show(errEl,'err','Inserisci prima il PIN del negozio.'); return; }
-  body.pin = pin.value;
+  if(!API_URL){ demoApi(body,cb,errEl); return; }
+  if(!KEY){ show(errEl,'err','Pannello non attivato: serve il link segreto del negozio.'); return; }
+  body.key = KEY;
   fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(body)})
     .then(function(r){return r.json()})
-    .then(function(d){ d.ok ? cb(d) : show(errEl,'err', d.error==='pin' ? 'PIN sbagliato.' : (d.error==='notfound' ? 'Tessera non trovata: controlla il codice.' : d.error==='troppopresto' ? 'Timbro già messo pochi secondi fa: aspetta un attimo.' : 'Errore: '+esc(d.error||'sconosciuto'))); })
+    .then(function(d){ d.ok ? cb(d) : show(errEl,'err', d.error==='key' ? 'Questo telefono non è autorizzato.' : (d.error==='notfound' ? 'Tessera non trovata: controlla il codice.' : d.error==='troppopresto' ? 'Timbro già messo poco fa: aspetta un minuto.' : 'Errore: '+esc(d.error||'sconosciuto'))); })
     .catch(function(){ show(errEl,'err','Connessione fallita, riprova.'); });
 }
 
 $('btnNew').onclick = function(){
-  var nome = $('nome').value.trim();
-  api({action:'new', name:nome}, function(d){
+  api({action:'new', name:$('nome').value.trim(), email:$('email').value.trim()}, function(d){
     var link = CARD_URL + d.id;
     var wa = 'https://wa.me/?text=' + encodeURIComponent('🧵 La tua tessera fedeltà Al Mokka! Un timbro a ogni acquisto, al 10° c\'è il premio 🎁 Aprila qui: '+link);
     show($('outNew'),'ok',
@@ -101,18 +135,22 @@ $('btnNew').onclick = function(){
       '<a href="'+link+'" target="_blank">'+link+'</a>'+
       '<div class="row"><button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(\''+link+'\').then(function(){alert(\'Link copiato!\')})">📋 Copia link</button>'+
       '<button class="ghost" onclick="window.open(\''+wa+'\')">💬 Manda su WhatsApp</button></div>');
-    $('nome').value='';
+    $('nome').value=''; $('email').value='';
   }, $('outNew'));
 };
 
-$('btnStamp').onclick = function(){
-  var c = $('codice').value.trim().toUpperCase();
-  if(!c){ show($('outStamp'),'err','Scrivi il codice della tessera.'); return; }
-  api({action:'stamp', id:c}, function(d){
+function doStamp(code){
+  api({action:'stamp', id:code}, function(d){
     show($('outStamp'),'ok', d.stamps>=d.total
-      ? '🎉 <b>TESSERA COMPLETA!</b> ('+d.stamps+'/'+d.total+')<br>Il cliente ha diritto al premio: <b>'+esc(d.reward)+'</b><br>Dopo averlo dato, premi "Premio riscattato".'
+      ? '🎉 <b>TESSERA COMPLETA!</b> ('+d.stamps+'/'+d.total+')<br>Premio: <b>'+esc(d.reward)+'</b><br>Dopo averlo dato, premi "Premio riscattato".'
       : '✅ Timbro messo: <b>'+d.stamps+'/'+d.total+'</b>'+(d.name?' per '+esc(d.name):'')+'.');
   }, $('outStamp'));
+}
+
+$('btnStamp').onclick = function(){
+  var c = $('codice').value.trim().toUpperCase();
+  if(!c){ show($('outStamp'),'err','Scrivi il codice o inquadra il QR.'); return; }
+  doStamp(c);
 };
 
 $('btnRedeem').onclick = function(){
@@ -124,7 +162,45 @@ $('btnRedeem').onclick = function(){
   }, $('outStamp'));
 };
 
-if(!API_URL) $('demobar').hidden = false;
+// ---- Scanner QR con la fotocamera ----
+var stream=null, scanning=false;
+$('btnScan').onclick = function(){
+  var v=$('video');
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(s){
+    stream=s; v.srcObject=s; v.play();
+    $('scanner').className='open'; scanning=true;
+    var cv=document.createElement('canvas'), cx=cv.getContext('2d',{willReadFrequently:true});
+    (function loop(){
+      if(!scanning) return;
+      if(v.readyState===v.HAVE_ENOUGH_DATA){
+        cv.width=v.videoWidth; cv.height=v.videoHeight;
+        cx.drawImage(v,0,0);
+        try{
+          var img=cx.getImageData(0,0,cv.width,cv.height);
+          var q=jsQR(img.data,img.width,img.height);
+          if(q && q.data){
+            var code=String(q.data).trim().toUpperCase().replace(/^.*[?&]C=/,'');
+            if(/^[A-Z2-9]{4,8}$/.test(code)){
+              closeScan();
+              $('codice').value=code;
+              if(navigator.vibrate) navigator.vibrate(80);
+              doStamp(code);
+              return;
+            }
+          }
+        }catch(e){}
+      }
+      requestAnimationFrame(loop);
+    })();
+  }).catch(function(){
+    show($('outStamp'),'err','Fotocamera non disponibile: scrivi il codice a mano.');
+  });
+};
+function closeScan(){
+  scanning=false; $('scanner').className='';
+  if(stream){ stream.getTracks().forEach(function(t){t.stop()}); stream=null; }
+}
+$('btnCloseScan').onclick = closeScan;
 </script>
 </body>
 </html>

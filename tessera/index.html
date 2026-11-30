@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>La tua tessera fedeltà · Al Mokka Abbigliamento</title>
+<script src="lib/qrcode.js"></script>
 <style>
 @font-face{font-family:'Barlow';font-weight:400;src:url(../fonts/barlow-latin-400-normal.woff2) format('woff2');font-display:swap}
 @font-face{font-family:'Barlow';font-weight:500;src:url(../fonts/barlow-latin-500-normal.woff2) format('woff2');font-display:swap}
@@ -38,9 +39,11 @@ h1{font-family:'Barlow Condensed';font-weight:700;font-size:24px;letter-spacing:
 .reward .ico{font-size:26px}
 .reward .t{font-weight:600;font-size:15px}
 .reward .d{font-size:13px;color:var(--muted)}
-.codebox{margin-top:18px;background:var(--tint);border-radius:14px;padding:14px;text-align:center}
+.codebox{margin-top:18px;background:var(--tint);border-radius:14px;padding:16px 14px;text-align:center}
 .codebox .lbl{font-size:12px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
-.codebox .code{font-family:'Barlow Condensed';font-weight:800;font-size:40px;letter-spacing:.3em;color:var(--blue-deep);margin-top:2px}
+.qr{margin:10px auto 0;width:168px;height:168px;background:#fff;border-radius:12px;padding:10px;box-shadow:0 2px 10px rgba(6,63,150,.1)}
+.qr img,.qr canvas{width:100%;height:100%;image-rendering:pixelated}
+.codebox .code{font-family:'Barlow Condensed';font-weight:800;font-size:30px;letter-spacing:.3em;color:var(--blue-deep);margin-top:8px}
 .codebox .hint{font-size:12.5px;color:var(--muted);margin-top:4px}
 .foot{padding:0 22px 22px;text-align:center}
 .foot a{color:var(--blue);font-weight:500;font-size:14px;text-decoration:none}
@@ -68,7 +71,7 @@ h1{font-family:'Barlow Condensed';font-weight:700;font-size:24px;letter-spacing:
 
 <script>
 // ====== CONFIG ======
-var API_URL = ""; // URL del backend (vuoto = modalità demo)
+var API_URL = ""; // URL del backend (vuoto = modalità demo sul telefono)
 // ====================
 var TEE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3l5 3-2 4-2-1v12H7V9L5 10 3 6l5-3c0 2 1.5 3 4 3s4-1 4-3z"/></svg>';
 
@@ -88,19 +91,30 @@ function render(d){
         ? '<b>Tessera completa! 🎉</b>'
         : 'Ti '+(total-n===1?'manca <b>1 timbro</b>':'mancano <b>'+(total-n)+' timbri</b>')+' al premio')+'</div>';
   h += '<div class="reward'+(n>=total?' win':'')+'"><div class="ico">🎁</div><div><div class="t">'+esc(d.reward||'Premio fedeltà')+'</div><div class="d">'+(n>=total?'Mostra la tessera in cassa per riscattarlo!':'Il tuo premio quando completi la tessera')+'</div></div></div>';
-  h += '<div class="codebox"><div class="lbl">Codice tessera</div><div class="code">'+esc(d.id||'')+'</div><div class="hint">Mostralo in cassa per ricevere il timbro</div></div>';
+  h += '<div class="codebox"><div class="lbl">Fai inquadrare in cassa</div><div class="qr" id="qr"></div><div class="code">'+esc(d.id||'')+'</div><div class="hint">Il timbro lo mette il negozio dopo l\'acquisto</div></div>';
   document.getElementById('body').innerHTML = h;
+  try{
+    var q = qrcode(0,'M'); q.addData(String(d.id||'')); q.make();
+    document.getElementById('qr').innerHTML = q.createImgTag(5,0);
+  }catch(e){ document.getElementById('qr').style.display='none'; }
 }
 
 function fail(msg){
   document.getElementById('body').innerHTML = '<div class="err">'+msg+'</div>';
 }
 
-var code = new URLSearchParams(location.search).get('c');
+var code = (new URLSearchParams(location.search).get('c')||'').toUpperCase();
 
 if(!API_URL){
+  // DEMO: legge le tessere di prova create dal pannello su questo stesso telefono
   document.getElementById('demobar').hidden = false;
-  render({id: code||'DEMO01', name:'', stamps:4, total:10, reward:'Premio fedeltà [da definire]'});
+  var db = {}; try{ db = JSON.parse(localStorage.getItem('am_demo')||'{}'); }catch(e){}
+  if(code && db[code]){
+    var c = db[code];
+    render({id:code, name:c.name||'', stamps:c.stamps||0, total:10, reward:'Premio fedeltà [da definire]'});
+  }else{
+    render({id: code||'DEMO01', name:'', stamps:4, total:10, reward:'Premio fedeltà [da definire]'});
+  }
 }else if(!code){
   fail('Link non valido: manca il codice tessera.<br>Chiedi in negozio il link della tua tessera.');
 }else{
