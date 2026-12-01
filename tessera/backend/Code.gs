@@ -108,6 +108,23 @@ function doPost(e) {
       return json_({ ok: true, id: id, name: nome, total: TOTAL });
     }
 
+    // Elenco di tutte le tessere per il proprietario (solo lettura, con chiave)
+    if (b.action === 'list') {
+      var rows = sh.getDataRange().getValues(), out = [];
+      for (var r = 1; r < rows.length; r++) {
+        if (!rows[r][0]) continue;
+        out.push({
+          id: String(rows[r][0]), name: String(rows[r][1] || ''),
+          stamps: Number(rows[r][2]) || 0,
+          created: rows[r][3] ? new Date(rows[r][3]).getTime() : 0,
+          last: rows[r][4] ? new Date(rows[r][4]).getTime() : 0,
+          redeemed: Number(rows[r][5]) || 0,
+          hasEmail: !!rows[r][6]
+        });
+      }
+      return json_({ ok: true, total: TOTAL, reward: REWARD, cards: out });
+    }
+
     var hit = findRow_(sh, String(b.id || '').toUpperCase());
     if (!hit) return json_({ ok: false, error: 'notfound' });
 

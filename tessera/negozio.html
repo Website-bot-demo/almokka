@@ -43,6 +43,23 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
 #scanner .frame{position:absolute;width:min(70vw,260px);height:min(70vw,260px);border:3px solid #fff;border-radius:20px;opacity:.85;pointer-events:none}
 #scanner p{color:#fff;margin-top:16px;font-size:15px}
 #scanner button{max-width:380px;background:#fff;color:var(--blue-deep)}
+.stats{display:flex;gap:8px;margin-bottom:10px}
+.stat{flex:1;background:var(--tint);border-radius:12px;padding:10px 6px;text-align:center}
+.stat b{display:block;font-family:'Barlow Condensed';font-weight:800;font-size:26px;color:var(--blue-deep);line-height:1}
+.stat span{font-size:11.5px;color:var(--muted)}
+.list{margin-top:10px;max-height:420px;overflow:auto;border-top:1px solid var(--line)}
+.card{display:flex;align-items:center;gap:10px;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.card:active{background:var(--tint)}
+.card .who{flex:1;min-width:0}
+.card .who b{display:block;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .who small{color:var(--muted);font-size:12.5px}
+.card .cod{font-family:'Barlow Condensed';font-weight:700;letter-spacing:.12em;color:var(--blue-deep);font-size:15px}
+.pill{min-width:54px;text-align:center;border-radius:20px;padding:4px 8px;font-weight:600;font-size:14px;background:var(--tint);color:var(--blue-deep)}
+.pill.near{background:#fff3cd;color:#7a5c00}
+.pill.full{background:#eefaf0;color:#14632a}
+.bar{height:5px;border-radius:5px;background:var(--line);margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--blue)}
+.empty{color:var(--muted);font-size:14px;text-align:center;padding:16px 0}
 </style>
 </head>
 <body>
@@ -71,6 +88,19 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
     <button id="btnStamp">Timbra</button>
     <button id="btnRedeem" class="red">🎁 Premio riscattato (azzera tessera)</button>
     <div id="outStamp" class="out"></div>
+  </div>
+
+  <div class="box" id="boxList">
+    <h2>📋 Tutte le tessere</h2>
+    <div class="stats">
+      <div class="stat"><b id="stTot">–</b><span>tessere</span></div>
+      <div class="stat"><b id="stNear">–</b><span>vicine al premio</span></div>
+      <div class="stat"><b id="stFull">–</b><span>da premiare</span></div>
+    </div>
+    <input id="cerca" type="search" placeholder="🔍 Cerca per nome o codice" autocomplete="off">
+    <div id="lista" class="list"><div class="empty">Carico l'elenco…</div></div>
+    <button id="btnReload" class="ghost">↻ Aggiorna elenco</button>
+    <small class="note">Tocca un cliente per mettere il codice nel riquadro del timbro. Da qui si guarda soltanto: non si può cancellare niente.</small>
   </div>
 </div>
 
@@ -150,7 +180,7 @@ $('btnNew').onclick = function(){
       '<a href="'+link+'" target="_blank">'+link+'</a>'+
       '<div class="row"><button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(\''+link+'\').then(function(){alert(\'Link copiato!\')})">📋 Copia link</button>'+
       '<button class="ghost" onclick="window.open(\''+wa+'\')">💬 Manda su WhatsApp</button></div>');
-    $('nome').value=''; $('email').value='';
+    $('nome').value=''; $('email').value=''; caricaLista();
     aggiornaBtnNew();
   }, $('outNew'), function(){ creando = false; aggiornaBtnNew(); });
 };
@@ -160,6 +190,7 @@ function doStamp(code){
     show($('outStamp'),'ok', d.stamps>=d.total
       ? '🎉 <b>TESSERA COMPLETA!</b> ('+d.stamps+'/'+d.total+')<br>Premio: <b>'+esc(d.reward)+'</b><br>Dopo averlo dato, premi "Premio riscattato".'
       : '✅ Timbro messo: <b>'+d.stamps+'/'+d.total+'</b>'+(d.name?' per '+esc(d.name):'')+'.');
+    caricaLista();
   }, $('outStamp'));
 }
 
@@ -175,8 +206,59 @@ $('btnRedeem').onclick = function(){
   if(!confirm('Confermi? La tessera '+c+' riparte da zero timbri.')) return;
   api({action:'redeem', id:c}, function(d){
     show($('outStamp'),'ok','🎁 Premio segnato come riscattato. La tessera riparte da 0/'+d.total+'.');
+    caricaLista();
   }, $('outStamp'));
 };
+
+// ---- Elenco di tutte le tessere (proprietario) ----
+var CARDS=[], TOT=10;
+function quando(ms){
+  if(!ms) return 'mai timbrata';
+  var g=Math.floor((Date.now()-ms)/86400000);
+  return 'ultimo timbro '+(g<=0?'oggi':g===1?'ieri':g<30?g+' giorni fa':new Date(ms).toLocaleDateString('it-IT'));
+}
+function disegnaLista(){
+  var q=$('cerca').value.trim().toLowerCase();
+  var near=0, full=0;
+  CARDS.forEach(function(c){ if(c.stamps>=TOT) full++; else if(c.stamps>=TOT-2) near++; });
+  $('stTot').textContent=CARDS.length; $('stNear').textContent=near; $('stFull').textContent=full;
+  var vis=CARDS.filter(function(c){ return !q || c.name.toLowerCase().indexOf(q)>=0 || c.id.toLowerCase().indexOf(q)>=0; })
+    .sort(function(a,b){ return (b.last||b.created)-(a.last||a.created); });
+  if(!CARDS.length){ $('lista').innerHTML='<div class="empty">Ancora nessuna tessera.</div>'; return; }
+  if(!vis.length){ $('lista').innerHTML='<div class="empty">Nessun cliente trovato.</div>'; return; }
+  $('lista').innerHTML=vis.map(function(c){
+    var cls=c.stamps>=TOT?'full':c.stamps>=TOT-2?'near':'';
+    return '<div class="card" data-id="'+esc(c.id)+'"><div class="who"><b>'+esc(c.name||'(senza nome)')+'</b>'+
+      '<small><span class="cod">'+esc(c.id)+'</span> · '+quando(c.last)+(c.redeemed?' · premi ritirati: '+c.redeemed:'')+'</small>'+
+      '<div class="bar"><i style="width:'+Math.round(Math.min(c.stamps,TOT)/TOT*100)+'%"></i></div></div>'+
+      '<div class="pill '+cls+'">'+(c.stamps>=TOT?'🎁 ':'')+c.stamps+'/'+TOT+'</div></div>';
+  }).join('');
+}
+function caricaLista(){
+  if(!API_URL){
+    var db={}; try{db=JSON.parse(localStorage.getItem('am_demo')||'{}')}catch(e){}
+    CARDS=Object.keys(db).map(function(k){return{id:k,name:db[k].name||'',stamps:db[k].stamps||0,created:0,last:0,redeemed:0}});
+    disegnaLista(); return;
+  }
+  if(!KEY){ $('lista').innerHTML='<div class="empty">Serve il link segreto del negozio.</div>'; return; }
+  $('btnReload').textContent='Carico…';
+  fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'list',key:KEY})})
+    .then(function(r){return r.json()})
+    .then(function(d){
+      $('btnReload').textContent='↻ Aggiorna elenco';
+      if(!d.ok){ $('lista').innerHTML='<div class="empty">'+(d.error==='key'?'Questo telefono non è autorizzato.':'Elenco non disponibile ('+esc(d.error||'errore')+').')+'</div>'; return; }
+      TOT=d.total||10; CARDS=d.cards||[]; disegnaLista();
+    })
+    .catch(function(){ $('btnReload').textContent='↻ Aggiorna elenco'; $('lista').innerHTML='<div class="empty">Connessione fallita, riprova.</div>'; });
+}
+$('cerca').addEventListener('input', disegnaLista);
+$('btnReload').onclick = caricaLista;
+$('lista').addEventListener('click', function(e){
+  var el=e.target.closest('.card'); if(!el) return;
+  $('codice').value=el.getAttribute('data-id');
+  $('codice').scrollIntoView({behavior:'smooth',block:'center'});
+});
+caricaLista();
 
 // ---- Scanner QR con la fotocamera ----
 var stream=null, scanning=false;
