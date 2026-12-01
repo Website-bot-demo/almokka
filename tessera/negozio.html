@@ -54,11 +54,11 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
 
   <div class="box">
     <h2>➕ Nuova tessera</h2>
-    <label>Nome cliente (facoltativo)</label>
-    <input id="nome" type="text" placeholder="es. Maria" autocomplete="off">
+    <label>Nome e cognome del cliente</label>
+    <input id="nome" type="text" placeholder="es. Maria Rossi" autocomplete="off" autocapitalize="words">
     <label>Email cliente (facoltativa, per il promemoria dei timbri)</label>
-    <input id="email" type="email" placeholder="es. maria@gmail.com" autocomplete="off">
-    <button id="btnNew">Crea tessera</button>
+    <input id="email" type="email" placeholder="es. maria.rossi@gmail.com" autocomplete="off" autocapitalize="off">
+    <button id="btnNew" disabled>Crea tessera</button>
     <div id="outNew" class="out"></div>
     <small class="note">L'email serve solo per mandare al cliente il riepilogo dei timbri. Chiedere sempre il consenso.</small>
   </div>
@@ -116,27 +116,43 @@ function demoApi(body,cb,errEl){
   else if(body.action==='redeem'){ c.stamps=0; save(); cb({ok:true,total:10}); }
 }
 
-function api(body,cb,errEl){
+function api(body,cb,errEl,onErr){
+  function fail(msg){ show(errEl,'err',msg); if(onErr) onErr(); }
   if(!API_URL){ demoApi(body,cb,errEl); return; }
-  if(!KEY){ show(errEl,'err','Pannello non attivato: serve il link segreto del negozio.'); return; }
+  if(!KEY){ fail('Pannello non attivato: serve il link segreto del negozio.'); return; }
   body.key = KEY;
   fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(body)})
     .then(function(r){return r.json()})
-    .then(function(d){ d.ok ? cb(d) : show(errEl,'err', d.error==='key' ? 'Questo telefono non è autorizzato.' : (d.error==='notfound' ? 'Tessera non trovata: controlla il codice.' : d.error==='troppopresto' ? 'Timbro già messo poco fa: aspetta un minuto.' : 'Errore: '+esc(d.error||'sconosciuto'))); })
-    .catch(function(){ show(errEl,'err','Connessione fallita, riprova.'); });
+    .then(function(d){ d.ok ? cb(d) : fail(d.error==='key' ? 'Questo telefono non è autorizzato.' : (d.error==='notfound' ? 'Tessera non trovata: controlla il codice.' : d.error==='troppopresto' ? 'Timbro già messo poco fa: aspetta un minuto.' : 'Errore: '+esc(d.error||'sconosciuto'))); })
+    .catch(function(){ fail('Connessione fallita, riprova.'); });
 }
 
+function nomeValido(){ return /\S+\s+\S+/.test($('nome').value.trim()); }
+function aggiornaBtnNew(){
+  var ok = nomeValido() && !creando;
+  $('btnNew').disabled = !ok;
+  $('btnNew').textContent = creando ? 'Creo la tessera…' : (nomeValido() ? 'Crea tessera' : 'Scrivi nome e cognome');
+}
+var creando = false;
+$('nome').addEventListener('input', aggiornaBtnNew);
 $('btnNew').onclick = function(){
-  api({action:'new', name:$('nome').value.trim(), email:$('email').value.trim()}, function(d){
+  if(creando) return;
+  if(!nomeValido()){ show($('outNew'),'err','Scrivi nome e cognome del cliente (es. Maria Rossi).'); return; }
+  var em = $('email').value.trim();
+  if(em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){ show($('outNew'),'err','L\'email non sembra corretta: controllala o lasciala vuota.'); return; }
+  creando = true; aggiornaBtnNew(); $('outNew').className='out';
+  api({action:'new', name:$('nome').value.trim(), email:em}, function(d){
+    creando = false;
     var link = CARD_URL + d.id;
     var wa = 'https://wa.me/?text=' + encodeURIComponent('🧵 La tua tessera fedeltà Al Mokka! Un timbro a ogni acquisto, al 10° c\'è il premio 🎁 Aprila qui: '+link);
     show($('outNew'),'ok',
-      'Tessera creata!<div class="big">'+esc(d.id)+'</div>'+
+      'Tessera creata per <b>'+esc(d.name||'')+'</b><div class="big">'+esc(d.id)+'</div>'+
       '<a href="'+link+'" target="_blank">'+link+'</a>'+
       '<div class="row"><button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(\''+link+'\').then(function(){alert(\'Link copiato!\')})">📋 Copia link</button>'+
       '<button class="ghost" onclick="window.open(\''+wa+'\')">💬 Manda su WhatsApp</button></div>');
     $('nome').value=''; $('email').value='';
-  }, $('outNew'));
+    aggiornaBtnNew();
+  }, $('outNew'), function(){ creando = false; aggiornaBtnNew(); });
 };
 
 function doStamp(code){

@@ -103,8 +103,9 @@ function doPost(e) {
       var nome = String(b.name || '').replace(/[<>]/g, '').slice(0, 30);
       var email = String(b.email || '').trim().slice(0, 80);
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) email = '';
+      if (!/\S+\s+\S+/.test(nome)) return json_({ ok: false, error: 'nome' });
       sh.appendRow([id, nome, 0, new Date(), '', 0, email]);
-      return json_({ ok: true, id: id, total: TOTAL });
+      return json_({ ok: true, id: id, name: nome, total: TOTAL });
     }
 
     var hit = findRow_(sh, String(b.id || '').toUpperCase());
