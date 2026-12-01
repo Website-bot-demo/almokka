@@ -88,6 +88,28 @@ function mailWelcome_(email, nome, id) {
   } catch (e) { /* l'email non deve mai bloccare la creazione */ }
 }
 
+// Storico: ogni azione con data e ora (foglio "storico")
+function log_(id, nome, azione, timbri, premi) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName('storico') || ss.insertSheet('storico');
+    if (sh.getLastRow() === 0) sh.appendRow(['data_ora', 'id', 'nome', 'azione', 'timbri', 'premi_riscattati']);
+    sh.appendRow([new Date(), id, nome, azione, timbri, premi]);
+  } catch (e) { /* lo storico non deve mai bloccare l'azione */ }
+}
+
+function history_(id, max) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('storico');
+  if (!sh || sh.getLastRow() < 2) return [];
+  var rows = sh.getDataRange().getValues(), out = [];
+  for (var r = rows.length - 1; r >= 1 && out.length < max; r--) {
+    if (id && String(rows[r][1]).toUpperCase() !== id) continue;
+    out.push({ ts: rows[r][0] ? new Date(rows[r][0]).getTime() : 0, id: String(rows[r][1]), name: String(rows[r][2] || ''),
+      action: String(rows[r][3] || ''), stamps: Number(rows[r][4]) || 0, redeemed: Number(rows[r][5]) || 0 });
+  }
+  return out;
+}
+
 // Lettura tessera (pubblica, sola lettura; non espone l'email)
 function doGet(e) {
   var p = (e && e.parameter) || {};
@@ -120,6 +142,7 @@ function doPost(e) {
       if (!/\S+\s+\S+/.test(nome)) return json_({ ok: false, error: 'nome' });
       sh.appendRow([id, nome, 0, new Date(), '', 0, email]);
       mailWelcome_(email, nome, id);
+      log_(id, nome, 'Tessera creata', 0, 0);
       return json_({ ok: true, id: id, name: nome, total: TOTAL });
     }
 
@@ -140,6 +163,12 @@ function doPost(e) {
       return json_({ ok: true, total: TOTAL, reward: REWARD, cards: out });
     }
 
+    // Storico: di una tessera (con id) o ultime attivita' di tutte (senza id)
+    if (b.action === 'history') {
+      var hid = String(b.id || '').toUpperCase();
+      return json_({ ok: true, total: TOTAL, events: history_(hid, hid ? 300 : 60) });
+    }
+
     var hit = findRow_(sh, String(b.id || '').toUpperCase());
     if (!hit) return json_({ ok: false, error: 'notfound' });
 
@@ -153,12 +182,14 @@ function doPost(e) {
       sh.getRange(hit.row, 3).setValue(n);
       sh.getRange(hit.row, 5).setValue(new Date());
       mailStamp_(String(hit.v[6] || ''), String(hit.v[1] || ''), n, n >= TOTAL, String(hit.v[0]));
+      log_(String(hit.v[0]), String(hit.v[1] || ''), n >= TOTAL ? 'Timbro (tessera completa)' : 'Timbro', n, Number(hit.v[5]) || 0);
       return json_({ ok: true, stamps: n, total: TOTAL, reward: REWARD, name: hit.v[1] || '' });
     }
 
     if (b.action === 'redeem') {
       sh.getRange(hit.row, 3).setValue(0);
       sh.getRange(hit.row, 6).setValue((Number(hit.v[5]) || 0) + 1);
+      log_(String(hit.v[0]), String(hit.v[1] || ''), 'Premio ritirato (con ' + (Number(hit.v[2]) || 0) + ' timbri)', 0, (Number(hit.v[5]) || 0) + 1);
       return json_({ ok: true, total: TOTAL });
     }
 

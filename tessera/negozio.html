@@ -60,8 +60,16 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
 .bar{height:5px;border-radius:5px;background:var(--line);margin-top:5px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--blue)}
 .acts{display:none;gap:6px;padding:0 4px 12px;border-bottom:1px solid var(--line)}
-.acts.open{display:flex}
+.acts.open{display:grid;grid-template-columns:1fr 1fr}
 .acts button{margin-top:0;padding:10px 6px;font-size:13.5px}
+.hist{grid-column:1/-1;background:var(--tint);border-radius:12px;padding:10px 12px;font-size:13.5px;display:none}
+.hist.open{display:block}
+.hist .sum{color:var(--fg);margin-bottom:6px;line-height:1.45}
+.ev{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+.ev:first-of-type{border-top:0}
+.ev time{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:112px}
+.ev b{font-weight:600}
+#feed{margin-top:8px}
 .empty{color:var(--muted);font-size:14px;text-align:center;padding:16px 0}
 </style>
 </head>
@@ -102,8 +110,9 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
     </div>
     <input id="cerca" type="search" placeholder="🔍 Cerca per nome o codice" autocomplete="off">
     <div id="lista" class="list"><div class="empty">Carico l'elenco…</div></div>
-    <button id="btnReload" class="ghost">↻ Aggiorna elenco</button>
-    <small class="note">Tocca un cliente per rimandargli il link della tessera o per timbrarlo. Da qui si guarda soltanto: non si può cancellare niente.</small>
+    <div class="row"><button id="btnReload" class="ghost">↻ Aggiorna</button><button id="btnFeed" class="ghost">🕘 Ultime attività</button></div>
+    <div id="feed"></div>
+    <small class="note">Tocca un cliente per rimandargli il link, timbrarlo o vedere lo storico con data e ora. Da qui si guarda soltanto: non si può cancellare niente.</small>
   </div>
 </div>
 
@@ -238,7 +247,9 @@ function disegnaLista(){
       '<div class="acts" id="acts-'+esc(c.id)+'">'+
         '<button class="ghost" data-act="copy" data-id="'+esc(c.id)+'">📋 Copia link</button>'+
         '<button class="ghost" data-act="wa" data-id="'+esc(c.id)+'">💬 WhatsApp</button>'+
-        '<button class="ghost" data-act="timbro" data-id="'+esc(c.id)+'">🔵 Timbra</button></div>';
+        '<button class="ghost" data-act="timbro" data-id="'+esc(c.id)+'">🔵 Timbra</button>'+
+        '<button class="ghost" data-act="storico" data-id="'+esc(c.id)+'">🕘 Storico</button>'+
+        '<div class="hist" id="hist-'+esc(c.id)+'"></div></div>';
   }).join('');
 }
 function caricaLista(){
@@ -252,14 +263,45 @@ function caricaLista(){
   fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'list',key:KEY})})
     .then(function(r){return r.json()})
     .then(function(d){
-      $('btnReload').textContent='↻ Aggiorna elenco';
+      $('btnReload').textContent='↻ Aggiorna';
       if(!d.ok){ $('lista').innerHTML='<div class="empty">'+(d.error==='key'?'Questo telefono non è autorizzato.':'Elenco non disponibile ('+esc(d.error||'errore')+').')+'</div>'; return; }
       TOT=d.total||10; CARDS=d.cards||[]; disegnaLista();
     })
-    .catch(function(){ $('btnReload').textContent='↻ Aggiorna elenco'; $('lista').innerHTML='<div class="empty">Connessione fallita, riprova.</div>'; });
+    .catch(function(){ $('btnReload').textContent='↻ Aggiorna'; $('lista').innerHTML='<div class="empty">Connessione fallita, riprova.</div>'; });
 }
 $('cerca').addEventListener('input', disegnaLista);
 $('btnReload').onclick = caricaLista;
+function dataOra(ms){ return ms ? new Date(ms).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',',' ·') : '–'; }
+function icona(a){ return a.indexOf('Premio')===0?'🎁':a.indexOf('Timbro')===0?'🔵':a.indexOf('Tessera')===0?'➕':'•'; }
+function righeEventi(ev,conNome){
+  return ev.map(function(e){
+    return '<div class="ev"><time>'+dataOra(e.ts)+'</time><span>'+icona(e.action)+' '+(conNome?'<b>'+esc(e.name)+'</b> · ':'')+esc(e.action)+
+      (e.action.indexOf('Timbro')===0?' → <b>'+e.stamps+'/'+TOT+'</b>':'')+'</span></div>';
+  }).join('');
+}
+function chiediStorico(id,cb,errCb){
+  if(!API_URL||!KEY){ errCb('Storico disponibile solo con il pannello attivo.'); return; }
+  fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'history',id:id||'',key:KEY})})
+    .then(function(r){return r.json()}).then(function(d){ d.ok?cb(d.events||[]):errCb('Storico non disponibile.'); })
+    .catch(function(){ errCb('Connessione fallita, riprova.'); });
+}
+function mostraStorico(id){
+  var h=$('hist-'+id); if(h.classList.contains('open')){ h.classList.remove('open'); return; }
+  h.classList.add('open'); h.innerHTML='Carico lo storico…';
+  var c=CARDS.filter(function(x){return x.id===id})[0]||{};
+  chiediStorico(id,function(ev){
+    var premi=ev.filter(function(e){return e.action.indexOf('Premio')===0});
+    var timbri=ev.filter(function(e){return e.action.indexOf('Timbro')===0}).length;
+    h.innerHTML='<div class="sum">Creata il <b>'+dataOra(c.created)+'</b><br>Timbri ora: <b>'+(c.stamps||0)+'/'+TOT+'</b> · timbri totali dati: <b>'+timbri+'</b><br>'+
+      'Premi ritirati: <b>'+(c.redeemed||0)+'</b>'+(premi.length?' · ultimo il <b>'+dataOra(premi[0].ts)+'</b>':'')+'</div>'+
+      (ev.length?righeEventi(ev,false):'<div class="ev">Nessuna attività registrata ancora.</div>');
+  },function(m){ h.innerHTML=esc(m); });
+}
+$('btnFeed').onclick=function(){
+  var f=$('feed'); if(f.innerHTML && f.style.display!=='none'){ f.style.display='none'; $('btnFeed').textContent='🕘 Ultime attività'; return; }
+  f.style.display='block'; f.className='hist open'; f.innerHTML='Carico…'; $('btnFeed').textContent='✕ Chiudi attività';
+  chiediStorico('',function(ev){ f.innerHTML=ev.length?righeEventi(ev,true):'Nessuna attività registrata ancora.'; },function(m){ f.innerHTML=esc(m); });
+};
 function linkWa(id){
   return 'https://wa.me/?text=' + encodeURIComponent('🧵 La tua tessera fedeltà Al Mokka! Un timbro a ogni acquisto, al 10° c\'è il premio 🎁 Aprila qui: '+CARD_URL+id);
 }
@@ -272,6 +314,7 @@ $('lista').addEventListener('click', function(e){
       if(navigator.clipboard) navigator.clipboard.writeText(CARD_URL+id).then(fatto,function(){ prompt('Copia il link:',CARD_URL+id); });
       else prompt('Copia il link:',CARD_URL+id);
     } else if(act==='wa'){ window.open(linkWa(id)); }
+    else if(act==='storico'){ mostraStorico(id); }
     else if(act==='timbro'){ $('codice').value=id; $('codice').scrollIntoView({behavior:'smooth',block:'center'}); }
     return;
   }
