@@ -74,6 +74,20 @@ function mailStamp_(email, nome, stamps, completa, id) {
   } catch (e) { /* l'email non deve mai bloccare il timbro */ }
 }
 
+function mailWelcome_(email, nome, id) {
+  if (!SEND_EMAILS || !email) return;
+  try {
+    var body = (nome ? 'Ciao ' + nome + '!' : 'Ciao!') + '\n\n' +
+      'Benvenuto nella tessera fedeltà di Al Mokka Abbigliamento.\n' +
+      'A ogni acquisto ricevi un timbro: al ' + TOTAL + '° c\'è il premio (' + REWARD + ').\n\n' +
+      'Ecco la tua tessera, salvala o aggiungila alla schermata Home del telefono:\n' + CARD_URL + id +
+      '\nIl tuo codice: ' + id +
+      '\n\nAl Mokka Abbigliamento · Via del Trullo 288, Roma' +
+      '\nRicevi questa email perché hai lasciato il tuo indirizzo per la tessera fedeltà. Per non ricevere più email, dillo in negozio.';
+    MailApp.sendEmail(email, '🧵 La tua tessera fedeltà Al Mokka · codice ' + id, body, { name: 'Al Mokka Abbigliamento' });
+  } catch (e) { /* l'email non deve mai bloccare la creazione */ }
+}
+
 // Lettura tessera (pubblica, sola lettura; non espone l'email)
 function doGet(e) {
   var p = (e && e.parameter) || {};
@@ -105,6 +119,7 @@ function doPost(e) {
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) email = '';
       if (!/\S+\s+\S+/.test(nome)) return json_({ ok: false, error: 'nome' });
       sh.appendRow([id, nome, 0, new Date(), '', 0, email]);
+      mailWelcome_(email, nome, id);
       return json_({ ok: true, id: id, name: nome, total: TOTAL });
     }
 

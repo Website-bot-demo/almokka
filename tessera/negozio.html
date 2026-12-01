@@ -59,6 +59,9 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
 .pill.full{background:#eefaf0;color:#14632a}
 .bar{height:5px;border-radius:5px;background:var(--line);margin-top:5px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--blue)}
+.acts{display:none;gap:6px;padding:0 4px 12px;border-bottom:1px solid var(--line)}
+.acts.open{display:flex}
+.acts button{margin-top:0;padding:10px 6px;font-size:13.5px}
 .empty{color:var(--muted);font-size:14px;text-align:center;padding:16px 0}
 </style>
 </head>
@@ -100,7 +103,7 @@ small.note{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line
     <input id="cerca" type="search" placeholder="🔍 Cerca per nome o codice" autocomplete="off">
     <div id="lista" class="list"><div class="empty">Carico l'elenco…</div></div>
     <button id="btnReload" class="ghost">↻ Aggiorna elenco</button>
-    <small class="note">Tocca un cliente per mettere il codice nel riquadro del timbro. Da qui si guarda soltanto: non si può cancellare niente.</small>
+    <small class="note">Tocca un cliente per rimandargli il link della tessera o per timbrarlo. Da qui si guarda soltanto: non si può cancellare niente.</small>
   </div>
 </div>
 
@@ -231,7 +234,11 @@ function disegnaLista(){
     return '<div class="card" data-id="'+esc(c.id)+'"><div class="who"><b>'+esc(c.name||'(senza nome)')+'</b>'+
       '<small><span class="cod">'+esc(c.id)+'</span> · '+quando(c.last)+(c.redeemed?' · premi ritirati: '+c.redeemed:'')+'</small>'+
       '<div class="bar"><i style="width:'+Math.round(Math.min(c.stamps,TOT)/TOT*100)+'%"></i></div></div>'+
-      '<div class="pill '+cls+'">'+(c.stamps>=TOT?'🎁 ':'')+c.stamps+'/'+TOT+'</div></div>';
+      '<div class="pill '+cls+'">'+(c.stamps>=TOT?'🎁 ':'')+c.stamps+'/'+TOT+'</div></div>'+
+      '<div class="acts" id="acts-'+esc(c.id)+'">'+
+        '<button class="ghost" data-act="copy" data-id="'+esc(c.id)+'">📋 Copia link</button>'+
+        '<button class="ghost" data-act="wa" data-id="'+esc(c.id)+'">💬 WhatsApp</button>'+
+        '<button class="ghost" data-act="timbro" data-id="'+esc(c.id)+'">🔵 Timbra</button></div>';
   }).join('');
 }
 function caricaLista(){
@@ -253,10 +260,26 @@ function caricaLista(){
 }
 $('cerca').addEventListener('input', disegnaLista);
 $('btnReload').onclick = caricaLista;
+function linkWa(id){
+  return 'https://wa.me/?text=' + encodeURIComponent('🧵 La tua tessera fedeltà Al Mokka! Un timbro a ogni acquisto, al 10° c\'è il premio 🎁 Aprila qui: '+CARD_URL+id);
+}
 $('lista').addEventListener('click', function(e){
+  var b=e.target.closest('button[data-act]');
+  if(b){
+    var id=b.getAttribute('data-id'), act=b.getAttribute('data-act');
+    if(act==='copy'){
+      var fatto=function(){ b.textContent='✅ Copiato'; setTimeout(function(){b.textContent='📋 Copia link'},1800); };
+      if(navigator.clipboard) navigator.clipboard.writeText(CARD_URL+id).then(fatto,function(){ prompt('Copia il link:',CARD_URL+id); });
+      else prompt('Copia il link:',CARD_URL+id);
+    } else if(act==='wa'){ window.open(linkWa(id)); }
+    else if(act==='timbro'){ $('codice').value=id; $('codice').scrollIntoView({behavior:'smooth',block:'center'}); }
+    return;
+  }
   var el=e.target.closest('.card'); if(!el) return;
-  $('codice').value=el.getAttribute('data-id');
-  $('codice').scrollIntoView({behavior:'smooth',block:'center'});
+  var a=$('acts-'+el.getAttribute('data-id'));
+  var aperto=a.classList.contains('open');
+  Array.prototype.forEach.call(document.querySelectorAll('.acts.open'),function(x){x.classList.remove('open')});
+  if(!aperto) a.classList.add('open');
 });
 caricaLista();
 
