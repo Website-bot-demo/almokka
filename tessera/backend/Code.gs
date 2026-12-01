@@ -19,6 +19,10 @@ var REWARD = 'Premio fedeltà [da definire]'; // es. "Sconto 10% sul prossimo ac
 var MIN_SECONDS_BETWEEN_STAMPS = 60; // anti doppio-timbro
 var SEND_EMAILS = true; // email di cortesia a ogni timbro (se il cliente ha lasciato l'email)
 var CARD_URL = 'https://almokka.it/tessera/?c=';
+var SENDER = { name: 'Al Mokka Abbigliamento', email: 'tessera@almokka.it' }; // mittente Brevo (dominio autenticato)
+var REPLY_TO = { name: 'Al Mokka Abbigliamento', email: 'almokka2011@gmail.com' }; // le risposte dei clienti arrivano alla casella del negozio
+// La chiave Brevo NON va nel codice: Impostazioni progetto -> Proprieta' script -> BREVO_KEY
+// Regola: niente invio dal Gmail del proprietario dello script. Senza BREVO_KEY le email non partono.
 
 function setup() {
   var sh = sheet_();
@@ -55,6 +59,27 @@ function newId_(sh) {
   throw new Error('id');
 }
 
+function sendMail_(to, nome, subject, text) {
+  var key = PropertiesService.getScriptProperties().getProperty('BREVO_KEY');
+  if (!key || !to) return false;
+  var res = UrlFetchApp.fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'api-key': key, accept: 'application/json' },
+    payload: JSON.stringify({
+      sender: SENDER, replyTo: REPLY_TO,
+      to: [{ email: to, name: nome || undefined }],
+      subject: subject, textContent: text
+    })
+  });
+  return res.getResponseCode() < 300;
+}
+
+// Prova manuale dall'editor: invia un'email di test all'indirizzo indicato
+function provaEmail() {
+  var ok = sendMail_('armanalamkebab@gmail.com', 'Prova', 'Prova tessera Al Mokka', 'Email di prova inviata tramite Brevo da ' + SENDER.email + '.');
+  Logger.log(ok ? 'Inviata' : 'NON inviata: manca BREVO_KEY o errore Brevo');
+}
+
 function mailStamp_(email, nome, stamps, completa, id) {
   if (!SEND_EMAILS || !email) return;
   try {
@@ -70,7 +95,7 @@ function mailStamp_(email, nome, stamps, completa, id) {
       '\n\nLa tua tessera: ' + CARD_URL + id +
       '\n\nAl Mokka Abbigliamento · Via del Trullo 288, Roma' +
       '\nRicevi questa email perché hai lasciato il tuo indirizzo per la tessera fedeltà. Per non riceverla più, dillo in negozio.';
-    MailApp.sendEmail(email, subject, body, { name: 'Al Mokka Abbigliamento' });
+    sendMail_(email, nome, subject, body);
   } catch (e) { /* l'email non deve mai bloccare il timbro */ }
 }
 
@@ -84,7 +109,7 @@ function mailWelcome_(email, nome, id) {
       '\nIl tuo codice: ' + id +
       '\n\nAl Mokka Abbigliamento · Via del Trullo 288, Roma' +
       '\nRicevi questa email perché hai lasciato il tuo indirizzo per la tessera fedeltà. Per non ricevere più email, dillo in negozio.';
-    MailApp.sendEmail(email, '🧵 La tua tessera fedeltà Al Mokka · codice ' + id, body, { name: 'Al Mokka Abbigliamento' });
+    sendMail_(email, nome, '🧵 La tua tessera fedeltà Al Mokka · codice ' + id, body);
   } catch (e) { /* l'email non deve mai bloccare la creazione */ }
 }
 
